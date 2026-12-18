@@ -85,12 +85,23 @@ details{margin-top:12px} summary{cursor:pointer;font-weight:800;color:var(--gree
 .toast.on{opacity:.95}
 .switch{display:flex;gap:10px;align-items:flex-start;font-weight:600;margin:0}
 .switch input{width:auto;margin-top:3px}
+.status.err .dot{background:#c2412d}
+.loc3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.loc3 .btn{padding:11px 4px;font-size:14px}
+.helpbox{font-size:12.5px;line-height:1.6;color:#7a3324;background:#fbefe9;border-radius:12px;padding:10px 12px;margin-top:8px}
+.helpbox[hidden]{display:none}
+#pkMap{height:44vh;border-radius:16px;overflow:hidden;border:1px solid var(--line);margin-top:8px;background:#e9ece6}
+.pkres button{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13px;cursor:pointer;color:var(--ink)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 4px;font-size:12.5px;font-weight:700;cursor:pointer;color:var(--ink);line-height:1.35}
+.seg button.on{background:var(--green);color:#fff;border-color:var(--green)}
+.pin{font-size:30px;line-height:30px;text-align:center;filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
 </style>
 </head>
 <body>
 <div class="app">
   <header>
-    <div class="logo" id="logo">いきものキャッチャー<small>試作 v4 ・ 記録はこの端末の中だけに保存</small></div>
+    <div class="logo" id="logo">いきものキャッチャー<small>試作 v4.1 ・ 記録はこの端末の中だけに保存</small></div>
     <div class="chips"><div class="chip" id="chipPts">0 pt</div><div class="chip j" id="chipJw" hidden>💎 0</div></div>
   </header>
 
@@ -173,10 +184,12 @@ details{margin-top:12px} summary{cursor:pointer;font-weight:800;color:var(--gree
 
   <label>どこで</label>
   <div class="status" id="capLoc"><span class="dot"></span><span id="capLocTxt">位置はまだありません</span></div>
-  <div class="row" style="margin-top:8px">
-    <button class="btn sub" id="capGeo" style="flex:1">現在地を使う</button>
-    <button class="btn sub" id="capNoLoc" style="flex:1">位置なしで記録</button>
+  <div class="loc3">
+    <button class="btn sub" id="capGeo">現在地を使う</button>
+    <button class="btn sub" id="capMap">地図から選ぶ</button>
+    <button class="btn sub" id="capNoLoc">位置なし</button>
   </div>
+  <div class="helpbox" id="capLocHelp" hidden></div>
   <input id="capPlace" placeholder="場所の名前（任意）例：近所の公園、川の土手" style="margin-top:8px">
 
   <label>なまえ（わかれば）</label>
@@ -216,6 +229,28 @@ details{margin-top:12px} summary{cursor:pointer;font-weight:800;color:var(--gree
 <!-- 詳細シート -->
 <div class="sheet" id="detSheet" hidden><div class="panel" id="detPanel"></div></div>
 
+<!-- 地図から場所を選ぶ -->
+<div class="sheet" id="pickSheet" hidden style="z-index:60"><div class="panel" style="max-height:96vh">
+  <h2>地図から撮影場所を選ぶ</h2>
+  <div class="row"><input id="pkQ" placeholder="地名・公園名で探す（例：タムダオ国立公園）" enterkeyhint="search"><button class="btn" id="pkGo" style="width:auto;padding:11px 16px;flex:none">検索</button></div>
+  <div class="pkres" id="pkRes"></div>
+  <div id="pkMap"></div>
+  <div class="hint">地図をタップするとピンが立ちます。ピンは指で動かせます。2本指で拡大・縮小できます。</div>
+  <label>位置の正確さ</label>
+  <div class="seg" id="pkAcc">
+    <button data-m="30">ほぼ<br>この地点</button><button data-m="1000">この周辺<br>（約1km）</button><button data-m="10000">おおよその地域<br>（約10km）</button>
+  </div>
+  <div class="status" id="pkStat"><span class="dot"></span><span id="pkStatTxt">まだピンがありません</span></div>
+  <div style="height:12px"></div>
+  <button class="btn" id="pkOk">この場所にする</button>
+  <div style="height:8px"></div>
+  <button class="btn sub" id="pkHere">いまいる場所のあたりを表示</button>
+  <div class="helpbox" id="pkHelp" hidden></div>
+  <div style="height:8px"></div>
+  <button class="btn sub" id="pkCancel">やめる</button>
+  <div class="tiny muted" style="margin-top:8px">地図：© OpenStreetMap contributors ／ 地名検索：Nominatim（OpenStreetMap）</div>
+</div></div>
+
 <datalist id="nameList"></datalist>
 <div class="toast" id="toast"></div>
 
@@ -228,7 +263,7 @@ details{margin-top:12px} summary{cursor:pointer;font-weight:800;color:var(--gree
    - 種名は「観察者がつけた名前」として保存し、確定扱いにしない
    ============================================================ */
 const $ = s => document.querySelector(s);
-const APP_VERSION = 'v4';
+const APP_VERSION = 'v4.1';
 const PREFS = ["北海道","青森県","岩手県","宮城県","秋田県","山形県","福島県","茨城県","栃木県","群馬県","埼玉県","千葉県","東京都","神奈川県","新潟県","富山県","石川県","福井県","山梨県","長野県","岐阜県","静岡県","愛知県","三重県","滋賀県","京都府","大阪府","兵庫県","奈良県","和歌山県","鳥取県","島根県","岡山県","広島県","山口県","徳島県","香川県","愛媛県","高知県","福岡県","佐賀県","長崎県","熊本県","大分県","宮崎県","鹿児島県","沖縄県"];
 /* 名前の入力候補（入力の手助けのみ。ポイントには影響しない） */
 const NAME_HINTS = ["スズメ","ハシブトガラス","ハシボソガラス","ムクドリ","ヒヨドリ","ドバト","キジバト","ハクセキレイ","シジュウカラ","メジロ","カルガモ","アオサギ","ダイサギ","カワウ","モンシロチョウ","アゲハ","ナミテントウ","カブトムシ","ノコギリクワガタ","アブラゼミ","ミンミンゼミ","シオカラトンボ","アキアカネ","オオカマキリ","ショウリョウバッタ","ダンゴムシ","ニホンヤモリ","ニホンカナヘビ","ニホンアマガエル","アカハライモリ","シロツメクサ","オオバコ","ドクダミ","ツユクサ","カタバミ","ヨモギ","エノコログサ","スミレ","ハルジオン","アメリカザリガニ","ミシシッピアカミミガメ","ウシガエル","セイヨウタンポポ","セイタカアワダチソウ","オオキンケイギク","ナガミヒナゲシ","ヒメジョオン","アカボシゴマダラ","ガビチョウ","アライグマ"];
@@ -438,10 +473,10 @@ function openGroup(label,list,isUn){
 async function openDetail(id){
   const o=OBS.find(x=>x.id===id); if(!o) return; const r=REW.find(x=>x.observationId===id);
   const p=$('#detPanel');
-  const loc = o.decimalLatitude!=null ? `${o.decimalLatitude.toFixed(5)}, ${o.decimalLongitude.toFixed(5)}${o.coordinateUncertaintyInMeters?`（±${Math.round(o.coordinateUncertaintyInMeters)}m）`:''}` : '位置なし';
   p.innerHTML=`${o.photoId?`<img class="ph" data-photo="${o.photoId}" data-size="full" alt="">`:''}
-    <div class="small muted" style="margin-top:10px">${fmtDate(o.eventDate)} ・ ${esc(o.locality||'')} ${esc(o.stateProvince||'')} ${o.country&&o.country!=='日本'?esc(o.country):''}<br>${loc}</div>
+    <div class="small muted" style="margin-top:10px">${fmtDate(o.eventDate)} ・ ${esc(o.locality||'')} ${esc(o.stateProvince||'')} ${o.country&&o.country!=='日本'?esc(o.country):''}</div>
     ${r?`<div class="small" style="margin-top:6px">この記録：<b>${r.points} pt</b>${r.jewels?' <span class="jewel">💎+'+r.jewels+'</span>':''}</div>`:''}
+    <label>撮影場所</label><div id="dLoc"></div>
     <label>なまえ</label><input id="dName" list="nameList" value="${esc(o.vernacularName||'')}" placeholder="わからなければ空欄のまま">
     <div class="hint">名前を変えても、ポイントは変わりません。</div>
     <label>日本以外で見たとき：国・地域</label><input id="dCountry" value="${esc(o.country&&o.country!=='日本'?o.country:'')}" placeholder="日本なら空欄">
@@ -450,7 +485,7 @@ async function openDetail(id){
     <div style="height:14px"></div><button class="btn" id="dSave">保存する</button>
     <div style="height:8px"></div><button class="btn sub" id="dClose">とじる</button>
     <div style="height:8px"></div><button class="btn warn" id="dDel">この記録を消す</button>`;
-  fillImgs(p); show($('#detSheet'));
+  fillImgs(p); show($('#detSheet')); renderDetLoc(o);
   $('#dClose').onclick=()=>hide($('#detSheet'));
   $('#dSave').onclick=async()=>{ const n=$('#dName').value.trim();
     o.vernacularName=n; o.identificationStatus=n?'observer_named':'unidentified'; o.identifiedBy=n?'observer':''; o.occurrenceRemarks=$('#dMemo').value.trim(); const c=$('#dCountry').value.trim(); o.country=c||'日本'; o.countryCode=c?'':'JP'; o.degreeOfEstablishment=$('#dCaptive').checked?'captive':''; o.modifiedAt=isoLocal(new Date());
@@ -460,27 +495,128 @@ async function openDetail(id){
     hide($('#detSheet')); toast('消しました'); renderAll(); };
 }
 
+/* 詳細画面の位置欄（名前やメモの入力中の内容を消さないよう、ここだけ描き直す） */
+function renderDetLoc(o){
+  const box=$('#dLoc'); if(!box) return; const has=o.decimalLatitude!=null;
+  box.innerHTML=`<div class="status ${has?'ok':''}"><span class="dot"></span><span>${has?esc(describeLoc(o.decimalLatitude,o.decimalLongitude,o.coordinateUncertaintyInMeters,o.georeferenceSource)):'位置なし'}</span></div>
+    <div class="row" style="margin-top:8px"><button class="btn sub" id="dMap" style="flex:1">地図で位置を${has?'修正':'追加'}</button>${has?'<button class="btn sub" id="dNoLoc" style="flex:1">位置を消す</button>':''}</div>
+    <div class="hint">位置を変えても、ポイントは変わりません。</div>`;
+  $('#dMap').onclick=()=>openPicker(has?{lat:o.decimalLatitude,lng:o.decimalLongitude,acc:o.coordinateUncertaintyInMeters}:null, async r=>{
+    o.decimalLatitude=r.lat; o.decimalLongitude=r.lng; o.coordinateUncertaintyInMeters=r.acc; o.georeferenceSource='map'; o.modifiedAt=isoLocal(new Date());
+    await put('observations',o); renderDetLoc(o); toast('位置を保存しました'); await reload(); if(currentTab==='map') renderMap(); });
+  if(has) $('#dNoLoc').onclick=async()=>{ if(!confirm('この記録の位置を消しますか？')) return;
+    o.decimalLatitude=null; o.decimalLongitude=null; o.coordinateUncertaintyInMeters=null; o.georeferenceSource='none'; o.modifiedAt=isoLocal(new Date());
+    await put('observations',o); renderDetLoc(o); toast('位置を消しました'); await reload(); if(currentTab==='map') renderMap(); };
+}
+
+/* ---------------- 位置の表示 ---------------- */
+const SRC_LABEL={exif:'写真の位置情報', gps:'登録したときの現在地', map:'地図で指定'};
+function fmtAcc(m){ if(!m) return ''; return m>=1000 ? `約${Math.round(m/100)/10}km` : `約${Math.round(m)}m`; }
+function describeLoc(lat,lng,acc,src){ const bits=[SRC_LABEL[src],acc?`誤差${fmtAcc(acc)}`:''].filter(Boolean).join('・');
+  return `${lat.toFixed(5)}, ${lng.toFixed(5)}${bits?`（${bits}）`:''}`; }
+
+/* ---------------- 現在地の取得 ---------------- */
+const GEO_HELP = `<b>iPhoneで許可を出す方法</b><br>
+① 「設定」→「プライバシーとセキュリティ」→「位置情報サービス」がオンか確認し、同じ画面の「Safariのサイト」を「このAppの使用中」または「次回確認」にする。「正確な位置情報」もオンに。<br>
+② Safariでこのページを開き、アドレス欄の左の「ぁあ」→「Webサイトの設定」→「位置情報」を「確認」か「許可」にする。<br>
+③ Googleアプリの中で開いた場合は、「設定」→「Google」→「位置情報」も確認してください。<br>
+設定を変えたら、ページを読み込み直してから、もう一度「現在地を使う」を押してください。`;
+function geoErr(e){
+  const c=e&&e.code;
+  if(c==='insecure') return ['この開き方では現在地を使えません（https のページで開く必要があります）。',false];
+  if(c==='unsupported') return ['このブラウザは現在地の取得に対応していません。',false];
+  if(c===1) return ['位置情報の利用が許可されていません。端末かブラウザの設定で止まっています（エラー1：許可なし）。',true];
+  if(c===2) return ['位置を特定できませんでした。屋内や電波の弱い場所では取れないことがあります（エラー2：位置不明）。',false];
+  if(c===3) return ['時間内に現在地を取得できませんでした。少し待ってもう一度試してください（エラー3：時間切れ）。',false];
+  return [`現在地を取得できませんでした（${esc((e&&e.message)||'理由不明')}）。`,false];
+}
+function locateOnce(o){ return new Promise((res,rej)=>navigator.geolocation.getCurrentPosition(res,rej,o)); }
+async function locate(){
+  if(!window.isSecureContext && location.protocol!=='file:') throw {code:'insecure'};
+  if(!navigator.geolocation) throw {code:'unsupported'};
+  try{ return await locateOnce({enableHighAccuracy:true,timeout:15000,maximumAge:30000}); }
+  catch(e){ if(e&&e.code===1) throw e; return await locateOnce({enableHighAccuracy:false,timeout:20000,maximumAge:300000}); }
+}
+function showHelp(el,msg,withHelp){ el.innerHTML=`${msg}${withHelp?'<br><br>'+GEO_HELP:''}<br>現在地が使えなくても「地図から選ぶ」で登録できます。`; el.hidden=false; }
+
+/* ---------------- 地図から場所を選ぶ ---------------- */
+let pk=null, pkLastSearch=0;
+const PK_ACC=[30,1000,10000];
+function wrapLng(x){ return ((x+180)%360+360)%360-180; }
+async function openPicker(init,onDone){
+  try{ await loadLeaflet(); }catch(e){ toast('地図を読み込めませんでした。通信を確認してください'); return; }
+  show($('#pickSheet'));
+  if(!pk){
+    const m=L.map('pkMap',{worldCopyJump:true}).setView([36.2,138.2],5);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(m);
+    pk={map:m,marker:null,circle:null}; m.on('click',e=>pkSet(e.latlng.lat,e.latlng.lng));
+  }
+  pk.onDone=onDone; pk.lat=null; pk.lng=null;
+  if(pk.marker){pk.marker.remove();pk.marker=null} if(pk.circle){pk.circle.remove();pk.circle=null}
+  pk.acc = init&&init.acc ? PK_ACC.reduce((a,b)=>Math.abs(b-init.acc)<Math.abs(a-init.acc)?b:a) : 30;
+  $('#pkQ').value=''; $('#pkRes').innerHTML=''; $('#pkHelp').hidden=true; pkAccUI(); pkStat();
+  setTimeout(()=>{ pk.map.invalidateSize();
+    if(init&&init.lat!=null){ pkSet(init.lat,init.lng); pk.map.setView([init.lat,init.lng], init.acc>=10000?10:init.acc>=1000?13:16); }
+    else pk.map.setView([36.2,138.2],5); },80);
+}
+function pkSet(lat,lng){
+  pk.lat=lat; pk.lng=wrapLng(lng);
+  if(!pk.marker){
+    pk.marker=L.marker([lat,lng],{draggable:true,icon:L.divIcon({className:'pin',html:'📍',iconSize:[32,32],iconAnchor:[16,30]})}).addTo(pk.map);
+    pk.marker.on('dragend',()=>{ const q=pk.marker.getLatLng(); pkSet(q.lat,q.lng); });
+  } else pk.marker.setLatLng([lat,lng]);
+  pkCircle(); pkStat();
+}
+function pkCircle(){
+  if(pk.circle){pk.circle.remove();pk.circle=null}
+  if(pk.lat!=null && pk.acc>30) pk.circle=L.circle(pk.marker.getLatLng(),{radius:pk.acc,color:'#2f5d46',weight:1,fillOpacity:.12}).addTo(pk.map);
+}
+function pkStat(){ const st=$('#pkStat'); st.classList.toggle('ok',pk.lat!=null);
+  $('#pkStatTxt').textContent = pk.lat!=null ? `${pk.lat.toFixed(5)}, ${pk.lng.toFixed(5)}（誤差${fmtAcc(pk.acc)}）` : 'まだピンがありません'; }
+function pkAccUI(){ document.querySelectorAll('#pkAcc button').forEach(b=>b.classList.toggle('on',+b.dataset.m===pk.acc)); }
+async function pkSearch(){
+  const q=$('#pkQ').value.trim(); if(!q) return;
+  const wait=1100-(Date.now()-pkLastSearch); if(wait>0) await new Promise(r=>setTimeout(r,wait)); pkLastSearch=Date.now();
+  const box=$('#pkRes'); box.innerHTML='<div class="tiny muted" style="margin-top:6px">検索中…</div>';
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ja&q='+encodeURIComponent(q));
+    if(!r.ok) throw new Error(r.status); const js=await r.json();
+    if(!js.length){ box.innerHTML='<div class="tiny muted" style="margin-top:6px">見つかりませんでした。別の呼び方（英語名など）や、近くの町の名前でも試してください。</div>'; return; }
+    box.innerHTML='';
+    js.forEach(it=>{ const b=document.createElement('button'); b.textContent=it.display_name;
+      b.onclick=()=>{ const bb=(it.boundingbox||[]).map(Number), lat=+it.lat, lng=+it.lon;
+        if(bb.length===4){ pk.map.fitBounds([[bb[0],bb[2]],[bb[1],bb[3]]],{maxZoom:16});
+          const d=dist(bb[0],bb[2],bb[1],bb[3]); pk.acc = d>8000?10000 : d>800?1000 : 30; }
+        else pk.map.setView([lat,lng],14);
+        pkAccUI(); pkSet(lat,lng); box.innerHTML=''; };
+      box.appendChild(b); });
+  }catch(e){ box.innerHTML='<div class="tiny muted" style="margin-top:6px">検索できませんでした。通信を確認して、少し待ってからもう一度試してください。</div>'; }
+}
+
 /* ---------------- 記録の流れ ---------------- */
 let pending=null;
 function setLoc(lat,lng,acc,src){
   pending.lat=lat; pending.lng=lng; pending.acc=acc; pending.src=src;
-  const box=$('#capLoc'), t=$('#capLocTxt');
-  if(lat==null){ box.classList.remove('ok'); t.textContent = src==='none' ? '位置なしで記録します' : '位置はまだありません'; return; }
+  const box=$('#capLoc'), t=$('#capLocTxt'); box.classList.remove('err'); $('#capLocHelp').hidden=true;
+  if(lat==null){ box.classList.remove('ok'); t.textContent = src==='none' ? '位置なしで記録します' : '位置はまだありません。下から選んでください。'; return; }
   box.classList.add('ok');
-  const label={exif:'写真の位置情報',gps:'いまの現在地'}[src]||'位置';
-  t.textContent=`${label}を使います（${lat.toFixed(4)}, ${lng.toFixed(4)}${acc?` ±${Math.round(acc)}m`:''}）`;
+  t.textContent=`撮影場所：${describeLoc(lat,lng,acc,src)}`;
 }
-function getGeo(){
-  if(!navigator.geolocation){ toast('この端末では位置を取得できません'); return; }
-  $('#capLocTxt').textContent='現在地を取得中…';
-  navigator.geolocation.getCurrentPosition(
-    p=>{ if(pending) setLoc(p.coords.latitude,p.coords.longitude,p.coords.accuracy,'gps'); },
-    ()=>{ if(pending){ setLoc(null,null,null,null); toast('現在地を取得できませんでした'); } },
-    {enableHighAccuracy:true,timeout:12000,maximumAge:60000});
+async function getGeo(auto){
+  if(!pending) return;
+  /* 撮影場所と「いまいる場所」を混同しないための確認 */
+  if(auto!==true && !pending.fromCamera && pending.exifDate && (Date.now()-pending.exifDate.getTime())>2*60*60*1000){
+    if(!confirm(`この写真は ${fmtDate(isoLocal(pending.exifDate))} に撮られたものです。\n「現在地」は、いまあなたがいる場所です。撮影した場所と同じときだけ使ってください。\n\n現在地を撮影場所にしますか？`)) return;
+  }
+  const f=pending.file; $('#capLoc').classList.remove('ok','err'); $('#capLocHelp').hidden=true; $('#capLocTxt').textContent='現在地を取得中…';
+  try{ const p=await locate(); if(!pending||pending.file!==f) return; setLoc(p.coords.latitude,p.coords.longitude,p.coords.accuracy,'gps'); }
+  catch(e){ if(!pending||pending.file!==f) return; setLoc(null,null,null,null);
+    const [msg,help]=geoErr(e); $('#capLoc').classList.add('err'); $('#capLocTxt').textContent='現在地を取得できませんでした';
+    showHelp($('#capLocHelp'),msg,help); }
 }
-async function onPhoto(file){
+async function onPhoto(file, fromCamera){
   if(!file) return;
-  pending={file, lat:null,lng:null,acc:null,src:null, images:null};
+  pending={file, fromCamera:!!fromCamera, exifDate:null, lat:null,lng:null,acc:null,src:null, images:null};
   $('#capImg').removeAttribute('src');
   $('#capName').value=''; $('#capPlace').value=''; $('#capMemo').value=''; $('#capPref').value=''; $('#capCountry').value=''; $('#capCaptive').checked=false;
   $('#capSave').disabled=true; $('#capSave').textContent='写真を準備中…';
@@ -490,11 +626,13 @@ async function onPhoto(file){
   pending.images=imgs;
   if(imgs) $('#capImg').src=URL.createObjectURL(imgs.full);
   else toast('この写真の形式は表示できませんでした。写真なしで記録できます。');
+  pending.exifDate = ex.date || null;
   const now=new Date(), when = ex.date || now;
   $('#capWhen').value=inputVal(when);
   $('#capWhenSrc').textContent = ex.date ? '写真に記録された撮影日時です。ちがっていたら直してください。' : 'いまの日時を入れました。撮った日がちがえば直してください。';
+  /* 写真に位置があればそれを優先。なければ、いま撮ったばかりの写真のときだけ現在地を自動で試す */
   if(ex.lat!=null) setLoc(ex.lat,ex.lng,null,'exif');
-  else { setLoc(null,null,null,null); if(!ex.date || (now-ex.date)<30*60*1000) getGeo(); }
+  else { setLoc(null,null,null,null); if(fromCamera || (ex.date && (now-ex.date)<30*60*1000)) getGeo(true); }
   $('#capSave').disabled=false; $('#capSave').textContent='キャッチ！';
 }
 async function save(){
@@ -554,6 +692,7 @@ async function renderMap(){
   layer.clearLayers();
   const pts=OBS.filter(o=>o.decimalLatitude!=null);
   for(const o of pts){
+    if(o.coordinateUncertaintyInMeters>=1000) L.circle([o.decimalLatitude,o.decimalLongitude],{radius:o.coordinateUncertaintyInMeters,color:'#2f5d46',weight:1,fillOpacity:.08,interactive:false}).addTo(layer);
     const m=L.circleMarker([o.decimalLatitude,o.decimalLongitude],{radius:9,color:'#fff',weight:2,fillColor:INVASIVE.has(o.vernacularName)?'#2c6e91':'#2f5d46',fillOpacity:.9}).addTo(layer);
     m.bindPopup(()=>{ const d=document.createElement('div'); d.style.width='150px';
       d.innerHTML=`${o.photoId?`<img data-photo="${o.photoId}" style="width:150px;height:110px;object-fit:cover;border-radius:8px" alt="">`:''}<b>${esc(o.vernacularName||'なまえ未定')}</b><br><span style="color:#6b736d">${fmtDate(o.eventDate)}</span>`;
@@ -613,8 +752,16 @@ async function init(){
 
   $('#shootBtn').onclick=()=>$('#fileCam').click();
   $('#pickBtn').onclick=()=>$('#filePick').click();
-  for(const s of ['#fileCam','#filePick']) $(s).onchange=e=>{ const f=e.target.files&&e.target.files[0]; e.target.value=''; onPhoto(f); };
-  $('#capGeo').onclick=getGeo;
+  for(const s of ['#fileCam','#filePick']) $(s).onchange=e=>{ const f=e.target.files&&e.target.files[0]; e.target.value=''; onPhoto(f, s==='#fileCam'); };
+  $('#capGeo').onclick=()=>getGeo(false);
+  $('#capMap').onclick=()=>{ if(!pending) return; openPicker(pending.lat!=null?{lat:pending.lat,lng:pending.lng,acc:pending.acc}:null, r=>{ if(pending) setLoc(r.lat,r.lng,r.acc,'map'); }); };
+  $('#pkGo').onclick=pkSearch;
+  $('#pkQ').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); pkSearch(); } };
+  document.querySelectorAll('#pkAcc button').forEach(b=>b.onclick=()=>{ pk.acc=+b.dataset.m; pkAccUI(); pkCircle(); pkStat(); });
+  $('#pkOk').onclick=()=>{ if(pk.lat==null){ toast('地図をタップしてピンを立ててください'); return; } hide($('#pickSheet')); pk.onDone&&pk.onDone({lat:pk.lat,lng:pk.lng,acc:pk.acc}); };
+  $('#pkCancel').onclick=()=>hide($('#pickSheet'));
+  $('#pkHere').onclick=async()=>{ $('#pkHelp').hidden=true; try{ const p=await locate(); pk.map.setView([p.coords.latitude,p.coords.longitude],15); toast('いまいる場所のあたりを表示しました。撮影場所をタップしてください'); }
+    catch(e){ const [msg,help]=geoErr(e); showHelp($('#pkHelp'),msg,help); } };
   $('#capNoLoc').onclick=()=>setLoc(null,null,null,'none');
   $('#capCancel').onclick=()=>{ pending=null; hide($('#capSheet')); };
   $('#capSave').onclick=save;

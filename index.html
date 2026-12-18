@@ -101,7 +101,7 @@ details{margin-top:12px} summary{cursor:pointer;font-weight:800;color:var(--gree
 <body>
 <div class="app">
   <header>
-    <div class="logo" id="logo">いきものキャッチャー<small>試作 v4.2 ・ 記録はこの端末の中だけに保存</small></div>
+    <div class="logo" id="logo">いきものキャッチャー<small>試作 v4.3 ・ 記録はこの端末の中だけに保存</small></div>
     <div class="chips"><div class="chip" id="chipPts">0 pt</div><div class="chip j" id="chipJw" hidden>💎 0</div></div>
   </header>
 
@@ -264,7 +264,7 @@ details{margin-top:12px} summary{cursor:pointer;font-weight:800;color:var(--gree
    - 種名は「観察者がつけた名前」として保存し、確定扱いにしない
    ============================================================ */
 const $ = s => document.querySelector(s);
-const APP_VERSION = 'v4.2';
+const APP_VERSION = 'v4.3';
 const PREFS = ["北海道","青森県","岩手県","宮城県","秋田県","山形県","福島県","茨城県","栃木県","群馬県","埼玉県","千葉県","東京都","神奈川県","新潟県","富山県","石川県","福井県","山梨県","長野県","岐阜県","静岡県","愛知県","三重県","滋賀県","京都府","大阪府","兵庫県","奈良県","和歌山県","鳥取県","島根県","岡山県","広島県","山口県","徳島県","香川県","愛媛県","高知県","福岡県","佐賀県","長崎県","熊本県","大分県","宮崎県","鹿児島県","沖縄県"];
 /* 名前の入力候補（入力の手助けのみ。ポイントには影響しない） */
 const NAME_HINTS = ["スズメ","ハシブトガラス","ハシボソガラス","ムクドリ","ヒヨドリ","ドバト","キジバト","ハクセキレイ","シジュウカラ","メジロ","カルガモ","アオサギ","ダイサギ","カワウ","モンシロチョウ","アゲハ","ナミテントウ","カブトムシ","ノコギリクワガタ","アブラゼミ","ミンミンゼミ","シオカラトンボ","アキアカネ","オオカマキリ","ショウリョウバッタ","ダンゴムシ","ニホンヤモリ","ニホンカナヘビ","ニホンアマガエル","アカハライモリ","シロツメクサ","オオバコ","ドクダミ","ツユクサ","カタバミ","ヨモギ","エノコログサ","スミレ","ハルジオン","アメリカザリガニ","ミシシッピアカミミガメ","ウシガエル","セイヨウタンポポ","セイタカアワダチソウ","オオキンケイギク","ナガミヒナゲシ","ヒメジョオン","アカボシゴマダラ","ガビチョウ","アライグマ"];
@@ -288,13 +288,13 @@ const INVASIVE_N = new Set([...INVASIVE].map(normName));
 
 /* ---------------- 保存（IndexedDB。使えなければメモリ） ---------------- */
 let db = null, useMem = false;
-const mem = {observations:[], photos:new Map(), rewards:[], meta:{}};
-const KEY = {observations:'id', photos:'id', rewards:'observationId', meta:'key'};
+const mem = {observations:[], photos:new Map(), rewards:[], meta:{}, photoIndex:[]};
+const KEY = {observations:'id', photos:'id', rewards:'observationId', meta:'key', photoIndex:'observationId'};
 function reqP(r){return new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 function openDB(){
   return new Promise((res,rej)=>{
     if(!window.indexedDB) return rej(new Error('no indexedDB'));
-    const r = indexedDB.open('ikimono-catcher', 1);
+    const r = indexedDB.open('ikimono-catcher', 2);   /* v4.3：写真の照合用の保管場所(photoIndex)を追加。既存データはそのまま */
     r.onupgradeneeded = () => { const d=r.result; for(const s in KEY) if(!d.objectStoreNames.contains(s)) d.createObjectStore(s,{keyPath:KEY[s]}); };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
@@ -319,7 +319,7 @@ async function del(store,key){
     else mem[store]=mem[store].filter(x=>x[KEY[store]]!==key); return; }
   return reqP(db.transaction(store,'readwrite').objectStore(store).delete(key));
 }
-async function clearAll(){ for(const s of ['observations','photos','rewards']){
+async function clearAll(){ for(const s of ['observations','photos','rewards','photoIndex']){
   if(useMem){ if(s==='photos')mem.photos.clear(); else mem[s]=[]; } else await reqP(db.transaction(s,'readwrite').objectStore(s).clear()); } }
 async function getMeta(k,def){ const m=await getOne('meta',k); return m?m.value:def; }
 async function setMeta(k,v){ return put('meta',{key:k,value:v}); }
@@ -397,28 +397,51 @@ async function fileHash(file){
   for(let i=0;i<b.length;i++){ h1=Math.imul(h1^b[i],16777619); h2=Math.imul(h2^b[i],2246822519); }
   return `fnv-${(h1>>>0).toString(16)}${(h2>>>0).toString(16)}-${b.length}`;
 }
+/* 明暗パターン（v4.3で作り方を変更：HASH_V=2）
+   ・素材はいつも「アプリが保存した縮小写真（長辺1280px）」。新しい写真も旧版の写真も同じ素材から作る
+   ・大きな写真を一気に縮めると一部の点だけを拾って値がぶれるため、段階的に縮めてから範囲の平均をとる */
+const HASH_V = 2;
 function dHash(src){
-  const c=document.createElement('canvas'); c.width=9; c.height=8;
-  const x=c.getContext('2d',{willReadFrequently:true}); x.drawImage(src,0,0,9,8);
-  const d=x.getImageData(0,0,9,8).data; let hex='', nib=0, n=0;
-  for(let y=0;y<8;y++) for(let i=0;i<8;i++){ const a=(y*9+i)*4, b=a+4;
-    const l=d[a]*.299+d[a+1]*.587+d[a+2]*.114, r=d[b]*.299+d[b+1]*.587+d[b+2]*.114;
-    nib=(nib<<1)|(l>r?1:0); if(++n===4){ hex+=nib.toString(16); nib=0; n=0; } }
+  let w=src.width||src.naturalWidth, h=src.height||src.naturalHeight, cur=src;
+  while(w>288){ w=Math.round(w/2); h=Math.max(1,Math.round(h/2)); const c=document.createElement('canvas'); c.width=w; c.height=h;
+    const x=c.getContext('2d'); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high'; x.drawImage(cur,0,0,w,h); cur=c; }
+  const c=document.createElement('canvas'); c.width=72; c.height=64;
+  const x=c.getContext('2d',{willReadFrequently:true}); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high'; x.drawImage(cur,0,0,72,64);
+  const d=x.getImageData(0,0,72,64).data, g=[];
+  for(let by=0;by<8;by++) for(let bx=0;bx<9;bx++){ let t=0;
+    for(let y=0;y<8;y++) for(let i=0;i<8;i++){ const q=((by*8+y)*72+bx*8+i)*4; t+=d[q]*.299+d[q+1]*.587+d[q+2]*.114; } g.push(t); }
+  let hex='', nib=0, n=0;
+  for(let y=0;y<8;y++) for(let i=0;i<8;i++){ nib=(nib<<1)|(g[y*9+i]>g[y*9+i+1]?1:0); if(++n===4){ hex+=nib.toString(16); nib=0; n=0; } }
   return hex;
 }
 function hamming(a,b){ if(!a||!b||a.length!==b.length) return 99; let n=0;
   for(let i=0;i<a.length;i++){ let v=parseInt(a[i],16)^parseInt(b[i],16); while(v){ n+=v&1; v>>=1; } } return n; }
-const minuteKey = iso => (iso||'').slice(0,16);
-/* 同じ写真がすでに記録されていないか：指紋が一致、または明暗パターンがほぼ同じで撮影日時（分まで）も同じ */
+
+/* 照合用の索引（photoIndex）。観察記録・写真・ポイントには一切書き込まない。
+   写真から作り直せるので、バックアップには含めず、起動時・復元時に自動で作る */
+let IDX = new Map(), indexJob = Promise.resolve();
+async function loadIndex(){ IDX = new Map((await getAll('photoIndex')).map(e=>[e.observationId,e])); }
+function rebuildIndex(){
+  indexJob = indexJob.then(async()=>{
+    await loadIndex();
+    const obs = await getAll('observations'), ids = new Set(obs.map(o=>o.id));
+    for(const o of obs){ if(!o.photoId) continue;
+      const e=IDX.get(o.id); if(e && e.v===HASH_V && e.photoId===o.photoId) continue;   /* 作成ずみなら何もしない（何度実行しても同じ結果） */
+      try{ const p=await getOne('photos',o.photoId); if(!p||!p.full) continue;
+        const ent={observationId:o.id, photoId:o.photoId, dh:dHash(await decode(p.full)), v:HASH_V};
+        await put('photoIndex',ent); IDX.set(o.id,ent); }catch(e){} }
+    for(const k of [...IDX.keys()]) if(!ids.has(k)){ await del('photoIndex',k); IDX.delete(k); }   /* 消えた記録の索引を片づける */
+  }).catch(()=>{});
+  return indexJob;
+}
+/* 同じ写真がすでに記録されていないか（同じ日・場所・生き物の判定より先に行う）
+   ・元ファイルの指紋が一致（v4.2以降の記録）、または
+   ・明暗パターンがほぼ同じ（64項目中4項目以内の違い）で、撮影日も同じ（旧版の記録も対象） */
 function findSamePhoto(sha, dh, eventDate){
-  const o=OBS.find(o=> (sha && o.photoSha256===sha) || (dh && o.photoDHash && hamming(dh,o.photoDHash)<=4 && minuteKey(o.eventDate)===minuteKey(eventDate)) );
+  const day=dayKey(eventDate);
+  const o=OBS.find(o=> (sha && o.photoSha256===sha) || (dh && IDX.has(o.id) && hamming(dh,IDX.get(o.id).dh)<=4 && dayKey(o.eventDate)===day) );
   if(!o) return null;
   return (o.duplicatePhotoOf && OBS.find(x=>x.id===o.duplicatePhotoOf)) || o;   /* いつも最初の記録を指す */
-}
-/* v4.1以前の記録にも明暗パターンを付け足す（ポイントや内容は変えない） */
-async function backfillHashes(){
-  for(const o of OBS){ if(!o.photoId || o.photoDHash) continue;
-    try{ const p=await getOne('photos',o.photoId); if(!p||!p.full) continue; const bm=await decode(p.full); o.photoDHash=dHash(bm); await put('observations',o); }catch(e){} }
 }
 
 /* 写真URLのキャッシュ */
@@ -545,7 +568,7 @@ async function openDetail(id){
     o.vernacularName=n; o.identificationStatus=n?'observer_named':'unidentified'; o.identifiedBy=n?'observer':''; o.occurrenceRemarks=$('#dMemo').value.trim(); const c=$('#dCountry').value.trim(); o.country=c||'日本'; o.countryCode=c?'':'JP'; o.degreeOfEstablishment=$('#dCaptive').checked?'captive':''; o.modifiedAt=isoLocal(new Date());
     await put('observations',o); hide($('#detSheet')); toast('保存しました'); renderAll(); };
   $('#dDel').onclick=async()=>{ if(!confirm('この記録を消しますか？ 写真とポイントも消えます。')) return;
-    await del('observations',id); if(o.photoId) await del('photos',o.photoId); await del('rewards',id);
+    await del('observations',id); if(o.photoId) await del('photos',o.photoId); await del('rewards',id); await del('photoIndex',id); IDX.delete(id);
     hide($('#detSheet')); toast('消しました'); renderAll(); };
 }
 
@@ -677,7 +700,7 @@ async function onPhoto(file, fromCamera){
   $('#capSave').disabled=true; $('#capSave').textContent='写真を準備中…';
   show($('#capSheet'));
   const [ex, imgs, sha] = await Promise.all([ readExif(file),
-    (async()=>{ try{ const b=await decode(file); return {full:await toJpeg(b,1280,.85), thumb:await toJpeg(b,360,.8), dh:dHash(b)}; }catch(e){ return null; } })(),
+    (async()=>{ try{ const b=await decode(file); const full=await toJpeg(b,1280,.85); return {full, thumb:await toJpeg(b,360,.8), dh:dHash(await decode(full))}; }catch(e){ return null; } })(),
     fileHash(file).catch(()=>null) ]);
   if(!pending || pending.file!==file) return;
   pending.images=imgs; pending.sha=sha; pending.dh=imgs?imgs.dh:null;
@@ -686,6 +709,7 @@ async function onPhoto(file, fromCamera){
   pending.exifDate = ex.date || null;
   const now=new Date(), when = ex.date || now;
   $('#capWhen').value=inputVal(when); pending.autoWhen=$('#capWhen').value; pending.whenSrc=ex.date?'exif':'entry';
+  await indexJob; if(!pending || pending.file!==file) return;   /* 旧データの索引づくりが終わってから照合する */
   const same=findSamePhoto(pending.sha,pending.dh,isoLocal(when));
   if(same){ $('#capDup').innerHTML=`この写真は ${fmtDate(same.eventDate)} に「${esc(same.vernacularName||'なまえ未定')}」として記録ずみです。もう一度記録すると、記録は残りますがポイントは付きません（写真に別の生き物も写っているときなどに使えます）。`; $('#capDup').hidden=false; }
   $('#capWhenSrc').textContent = ex.date ? '写真に記録された撮影日時です。ちがっていたら直してください。' : 'いまの日時を入れました。撮った日がちがえば直してください。';
@@ -714,13 +738,15 @@ async function save(){
     photoId: pending.images?id:null, recordedBy:deviceId, appVersion:APP_VERSION
   };
   obs.eventDateSource = whenStr && whenStr!==pending.autoWhen ? 'manual' : (pending.whenSrc||'entry');
-  obs.photoSha256 = pending.sha||null; obs.photoDHash = pending.dh||null;
+  obs.photoSha256 = pending.sha||null;
+  await indexJob;
   const same = pending.images ? findSamePhoto(pending.sha,pending.dh,obs.eventDate) : null;
   obs.duplicatePhotoOf = same ? same.id : null;
   const sc=scoreFor(obs, OBS, !!same);
   if(pending.images) await put('photos',{id, full:pending.images.full, thumb:pending.images.thumb});
   await put('observations',obs);
-  await put('rewards',{observationId:id, points:sc.points, jewels:sc.jewels, reasons:sc.reasons, duplicate:sc.duplicate, rule:'v4.2', createdAt:isoLocal(new Date())});
+  if(pending.images && pending.dh){ const ent={observationId:id, photoId:id, dh:pending.dh, v:HASH_V}; await put('photoIndex',ent); IDX.set(id,ent); }
+  await put('rewards',{observationId:id, points:sc.points, jewels:sc.jewels, reasons:sc.reasons, duplicate:sc.duplicate, rule:'v4.3', createdAt:isoLocal(new Date())});
   pending=null; hide($('#capSheet'));
   // 結果
   $('#resIcon').textContent = (sc.duplicate||sc.captive) ? '📗' : (sc.reasons.some(r=>r[0].startsWith('はじめて見つけた'))?'🎉':'✨');
@@ -767,7 +793,7 @@ async function renderMap(){
 }
 
 /* ---------------- 管理者ビューとCSV ---------------- */
-const OBS_COLS=['occurrenceID','basisOfRecord','eventDate','decimalLatitude','decimalLongitude','coordinateUncertaintyInMeters','georeferenceSource','locality','stateProvince','country','countryCode','degreeOfEstablishment','vernacularName','scientificName','identificationStatus','identifiedBy','identificationVerificationStatus','occurrenceRemarks','recordedBy','recordedAt','eventDateSource','appVersion','photoId','photoSha256','photoDHash','duplicatePhotoOf'];
+const OBS_COLS=['occurrenceID','basisOfRecord','eventDate','decimalLatitude','decimalLongitude','coordinateUncertaintyInMeters','georeferenceSource','locality','stateProvince','country','countryCode','degreeOfEstablishment','vernacularName','scientificName','identificationStatus','identifiedBy','identificationVerificationStatus','occurrenceRemarks','recordedBy','recordedAt','eventDateSource','appVersion','photoId','photoSha256','duplicatePhotoOf'];
 const REW_COLS=['observationId','points','jewels','duplicate','reasons','rule','createdAt'];
 function table(rows,cols){ return `<table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${esc(c==='reasons'?(r[c]||[]).map(x=>x.join(':')).join(' / '):r[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>`; }
 function renderAdmin(){ $('#admObs').innerHTML=OBS.length?table(OBS,OBS_COLS):'<div class="empty">データなし</div>'; $('#admRew').innerHTML=REW.length?table(REW,REW_COLS):'<div class="empty">データなし</div>'; }
@@ -791,7 +817,7 @@ async function restore(file){
     for(const p of d.photos||[]) await put('photos',{id:p.id, full:p.full?await dataToBlob(p.full):null, thumb:p.thumb?await dataToBlob(p.thumb):null});
     for(const o of d.observations||[]) await put('observations',o);
     for(const r of d.rewards||[]) await put('rewards',r);
-    toast(`${(d.observations||[]).length} 件を読み込みました`); await renderAll(); backfillHashes();
+    toast(`${(d.observations||[]).length} 件を読み込みました`); await renderAll(); rebuildIndex();
   }catch(e){ toast('このファイルは読み込めませんでした'); }
 }
 
@@ -836,12 +862,12 @@ async function init(){
   $('#backupBtn').onclick=backup;
   $('#restoreBtn').onclick=()=>$('#restoreFile').click();
   $('#restoreFile').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) restore(f); };
-  $('#wipeBtn').onclick=async()=>{ if(!confirm('この端末の記録・写真・ポイントをすべて消します。元に戻せません。よろしいですか？')) return; await clearAll(); urlCache.clear(); toast('すべて消しました'); renderAll(); };
+  $('#wipeBtn').onclick=async()=>{ if(!confirm('この端末の記録・写真・ポイントをすべて消します。元に戻せません。よろしいですか？')) return; await clearAll(); urlCache.clear(); IDX.clear(); toast('すべて消しました'); renderAll(); };
   $('#csvObs').onclick=()=>download(`ikimono_observations_dwc_${stamp()}.csv`, new Blob([csv(OBS,OBS_COLS)],{type:'text/csv'}));
   $('#csvRew').onclick=()=>download(`ikimono_rewards_${stamp()}.csv`, new Blob([csv(REW,REW_COLS)],{type:'text/csv'}));
   let taps=0, tapT; $('#logo').onclick=()=>{ taps++; clearTimeout(tapT); tapT=setTimeout(()=>taps=0,1500); if(taps>=5){ taps=0; go('admin'); } };
   if(location.hash==='#admin') currentTab='admin';
-  await renderAll(); go(currentTab); backfillHashes();
+  await renderAll(); go(currentTab); rebuildIndex();
 }
 init();
 </script>
